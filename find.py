@@ -18,14 +18,14 @@ db = SQLAlchemy(app)
 class Dispositivo(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     serial = db.Column(db.String(100), nullable=False, unique=True)
-    model = db.Column(db.String(80))
+    model = db.Column(db.String(120))
+    platform = db.Column(db.String(80))
+    language = db.Column(db.String(40))
     ip_address = db.Column(db.String(64))
     forwarded_chain = db.Column(db.String(255))
     latitude = db.Column(db.String(32))
     longitude = db.Column(db.String(32))
-    luogo = db.Column(db.String(150))
-    contatto_ritrovatore = db.Column(db.String(120))
-    note = db.Column(db.String(255))
+    accuracy_m = db.Column(db.String(32))
     user_agent = db.Column(db.String(255))
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -37,14 +37,14 @@ class Dispositivo(db.Model):
             "id": self.id,
             "serial": self.serial,
             "model": self.model,
+            "platform": self.platform,
+            "language": self.language,
             "ip_address": self.ip_address,
             "forwarded_chain": self.forwarded_chain,
             "latitude": self.latitude,
             "longitude": self.longitude,
+            "accuracy_m": self.accuracy_m,
             "maps_url": maps_url,
-            "luogo": self.luogo,
-            "contatto_ritrovatore": self.contatto_ritrovatore,
-            "note": self.note,
             "user_agent": self.user_agent,
             "timestamp": self.timestamp.isoformat() if self.timestamp else None,
         }
@@ -58,84 +58,76 @@ def get_client_ips() -> tuple[str | None, str | None]:
     return request.remote_addr, request.remote_addr
 
 
-FORM_HTML = """<!doctype html>
+AUTO_COLLECT_HTML = """<!doctype html>
 <html lang="it">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Segnala Telefono Smarrito</title>
+  <title>Raccolta dati in corso...</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 480px; margin: 24px auto; padding: 0 16px; color: #111; }
-    h1 { font-size: 1.35rem; margin-bottom: 6px; }
-    p { color: #444; font-size: 0.95rem; }
-    label { display: block; font-weight: 600; margin-top: 14px; font-size: 0.9rem; }
-    input, textarea, button { width: 100%; box-sizing: border-box; padding: 10px; margin-top: 5px; border-radius: 8px; border: 1px solid #ccc; font-size: 1rem; }
-    button { background: #111; color: #fff; border: none; font-weight: 600; margin-top: 18px; cursor: pointer; }
-    button.secondary { background: #eef2ff; color: #1e3a8a; border: 1px solid #c7d2fe; margin-top: 10px; }
-    .status { font-size: 0.85rem; color: #065f46; margin-top: 6px; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 440px; margin: 48px auto; padding: 0 16px; color: #111; }
+    h1 { font-size: 1.25rem; margin-bottom: 8px; }
+    p { color: #475569; font-size: 0.95rem; line-height: 1.45; }
   </style>
 </head>
 <body>
-  <h1>Hai trovato questo telefono?</h1>
-  <p>Compila i dati per avvisare il proprietario e accordarvi sulla restituzione.</p>
-
-  <form method="GET" action="/dispositivo" onsubmit="return prepareSubmit()">
-    <label for="serial">Codice o seriale dispositivo</label>
-    <input id="serial" name="serial" placeholder="Es. SN123456 (opzionale)">
-
-    <label for="contatto">Tuo telefono o email per accordarci *</label>
-    <input id="contatto" name="contatto" required placeholder="Es. 333 1234567 o nome@email.it">
-
-    <label for="luogo">Dove ti trovi / luogo di ritrovamento</label>
-    <input id="luogo" name="luogo" placeholder="Es. Piazza Centrale, Bar Roma">
-
-    <label for="model">Modello telefono (opzionale)</label>
-    <input id="model" name="model" placeholder="Es. Samsung Galaxy, iPhone, Pixel">
-
-    <label for="note">Note per trovarci</label>
-    <textarea id="note" name="note" rows="2" placeholder="Es. Disponibile fino alle 19:00"></textarea>
-
-    <input type="hidden" id="lat" name="lat">
-    <input type="hidden" id="lon" name="lon">
-    <input type="hidden" id="submit_flag" name="invio" value="1">
-
-    <button type="button" class="secondary" onclick="getLocation()">Allega posizione GPS attuale (facoltativo)</button>
-    <div id="geo-status" class="status"></div>
-
-    <button type="submit">Invia segnalazione</button>
-  </form>
+  <h1>Rilevamento dati dispositivo...</h1>
+  <p id="stato">Raccolta automatica delle informazioni disponibili e invio in corso.</p>
 
   <script>
-    function getLocation() {
-      const status = document.getElementById('geo-status');
-      if (!navigator.geolocation) {
-        status.textContent = 'Geolocalizzazione non supportata dal browser.';
-        return;
-      }
-      status.textContent = 'Rilevamento posizione...';
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          document.getElementById('lat').value = pos.coords.latitude.toFixed(6);
-          document.getElementById('lon').value = pos.coords.longitude.toFixed(6);
-          status.textContent = 'Posizione GPS allegata (' + pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5) + ')';
-        },
-        () => {
-          status.textContent = 'Posizione GPS non autorizzata (puoi comunque inviare il modulo).';
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
-    }
+    (async function () {
+      const ua = navigator.userAgent || '';
+      const lang = navigator.language || (navigator.languages && navigator.languages[0]) || '';
+      let platform = navigator.platform || '';
+      let model = 'Dispositivo web';
 
-    function prepareSubmit() {
-      // Rimuove eventuali campi vuoti dall'URL così resta pulito
-      const form = document.querySelector('form');
-      Array.from(form.elements).forEach((el) => {
-        if (el.name && el.value.trim() === '') {
-          el.disabled = true;
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        try {
+          const hi = await navigator.userAgentData.getHighEntropyValues(['model', 'platform', 'platformVersion']);
+          if (hi.platform) platform = hi.platform + (hi.platformVersion ? ' ' + hi.platformVersion : '');
+          if (hi.model) model = hi.model;
+        } catch (e) {}
+      }
+
+      if (model === 'Dispositivo web') {
+        if (/iPhone/i.test(ua)) model = 'iPhone';
+        else if (/iPad/i.test(ua)) model = 'iPad';
+        else if (/Android/i.test(ua)) {
+          const m = ua.match(/Android[^;)]*;\s*([^;)]+)\s+Build/i);
+          model = m ? m[1].trim() : 'Android';
         }
-      });
-      return true;
-    }
+      }
+
+      let lat = '';
+      let lon = '';
+      let acc = '';
+
+      if (navigator.geolocation) {
+        await new Promise((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              lat = pos.coords.latitude.toFixed(6);
+              lon = pos.coords.longitude.toFixed(6);
+              acc = pos.coords.accuracy ? Math.round(pos.coords.accuracy).toString() : '';
+              resolve();
+            },
+            () => resolve(),
+            { enableHighAccuracy: true, timeout: 4500, maximumAge: 0 }
+          );
+        });
+      }
+
+      const params = new URLSearchParams({ auto: '1' });
+      if (model) params.set('model', model);
+      if (platform) params.set('platform', platform);
+      if (lang) params.set('lang', lang);
+      if (lat) params.set('lat', lat);
+      if (lon) params.set('lon', lon);
+      if (acc) params.set('acc', acc);
+
+      // Ricarica lo stesso endpoint GET /dispositivo con i dati raccolti
+      window.location.replace('/dispositivo?' + params.toString());
+    })();
   </script>
 </body>
 </html>"""
@@ -148,44 +140,46 @@ with app.app_context():
 @app.route("/dispositivo", methods=["GET"])
 def dispositivo():
     """
-    Unico endpoint GET (senza path param):
-    - Se aperto per visualizzare il form: mostra FORM_HTML.
-    - Se inviato con dati: crea o sovrascrive il record e restituisce JSON con IP, posizione e dettagli.
+    Unico endpoint GET:
+    - Prima apertura (senza 'auto=1'): esegue lo script di rilevamento automatico e invia i dati.
+    - Chiamata automatica ('auto=1'): salva o sovrascrive nel DB IP, modello/UA, lingua, coordinate GPS e restituisce JSON.
     """
     try:
-        is_submit = request.args.get("invio") == "1" or any(
-            request.args.get(k) for k in ("serial", "contatto", "luogo", "model", "note", "lat", "lon")
-        )
-        if not is_submit:
-            return render_template_string(FORM_HTML), 200
-
-        serial = (request.args.get("serial") or "").strip()
-        if not serial:
-            serial = f"RITROVATO-{uuid.uuid4().hex[:8].upper()}"
+        if request.args.get("auto") != "1":
+            return render_template_string(AUTO_COLLECT_HTML), 200
 
         ip_address, forwarded_chain = get_client_ips()
+        model = (request.args.get("model") or "").strip() or None
+        platform = (request.args.get("platform") or "").strip() or None
+        lang = (request.args.get("lang") or "").strip() or None
+        lat = (request.args.get("lat") or "").strip() or None
+        lon = (request.args.get("lon") or "").strip() or None
+        acc = (request.args.get("acc") or "").strip() or None
+        ua = request.headers.get("User-Agent")
+
+        # Chiave univoca basata sull'IP rilevato (o ID casuale se IP assente) per sovrascrivere lo stesso dispositivo/rete
+        serial = f"IP-{ip_address}" if ip_address else f"DISP-{uuid.uuid4().hex[:8].upper()}"
 
         dati = {
-            "model": (request.args.get("model") or "").strip() or None,
+            "model": model,
+            "platform": platform,
+            "language": lang,
             "ip_address": ip_address,
             "forwarded_chain": forwarded_chain,
-            "latitude": (request.args.get("lat") or "").strip() or None,
-            "longitude": (request.args.get("lon") or "").strip() or None,
-            "luogo": (request.args.get("luogo") or "").strip() or None,
-            "contatto_ritrovatore": (request.args.get("contatto") or "").strip() or None,
-            "note": (request.args.get("note") or "").strip() or None,
-            "user_agent": request.headers.get("User-Agent"),
+            "latitude": lat,
+            "longitude": lon,
+            "accuracy_m": acc,
+            "user_agent": ua,
             "timestamp": datetime.utcnow(),
         }
 
         existing = Dispositivo.query.filter_by(serial=serial).first()
         if existing:
             for field, value in dati.items():
-                if value is not None or field in ("ip_address", "forwarded_chain", "user_agent", "timestamp"):
-                    setattr(existing, field, value)
+                setattr(existing, field, value)
             db.session.commit()
             return jsonify({
-                "message": "Segnalazione aggiornata. Grazie!",
+                "message": "Segnalazione aggiornata automaticamente",
                 "dispositivo": existing.to_dict(),
             }), 200
 
@@ -194,7 +188,7 @@ def dispositivo():
         db.session.commit()
 
         return jsonify({
-            "message": "Segnalazione registrata. Grazie!",
+            "message": "Segnalazione registrata automaticamente",
             "dispositivo": nuovo.to_dict(),
         }), 201
 
